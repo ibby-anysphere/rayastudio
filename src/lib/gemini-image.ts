@@ -98,7 +98,21 @@ export async function generateGeminiImage({
     throw new Error("The combined Gemini image request exceeds the 20 MB inline limit");
   }
 
-  const interaction = await getClient().interactions.create(request);
+  let interaction;
+  try {
+    interaction = await getClient().interactions.create(request);
+  } catch (error) {
+    // Image models disagree about generation_config: flash-lite-image rejects
+    // thinking_level outright ("THINKING_LEVEL_LOW is not supported for this
+    // model"), while pro-image needs no override at all. Retry once without
+    // the override instead of failing the whole request.
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/thinking level/i.test(message) || mode !== "fast") throw error;
+    interaction = await getClient().interactions.create({
+      ...request,
+      generation_config: undefined,
+    });
+  }
   const output = interaction.output_image;
   if (!output?.data) {
     throw new Error(
